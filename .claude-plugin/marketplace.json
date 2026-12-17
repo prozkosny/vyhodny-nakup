@@ -1,0 +1,11 @@
+{
+  "name": "vyhodny-nakup",
+  "owner": { "name": "Petr Rozkošný" },
+  "plugins": [
+    {
+      "name": "vyhodny-nakup",
+      "source": "./",
+      "description": "Recept podle chuti a nejlevnější akční ingredience z českých letákových agregátorů."
+    }
+  ]
+}

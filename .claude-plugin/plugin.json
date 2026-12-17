@@ -1,0 +1,8 @@
+{
+  "name": "vyhodny-nakup",
+  "version": "0.1.0",
+  "description": "Recept podle chuti a nejlevnější akční ingredience (akcniceny.cz → kupi.cz → letakomat.cz) s minimem tokenů.",
+  "author": { "name": "Petr Rozkošný" },
+  "license": "MIT",
+  "keywords": ["recepty", "akce", "letáky", "nákup", "mcp"]
+}
