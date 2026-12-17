@@ -9,7 +9,7 @@ import httpx
 
 from vyhodny_nakup.models import SourceBlocked
 
-USER_AGENT = "vyhodny-nakup/0.1 (+https://github.com/petrrozkosny/vyhodny-nakup)"
+USER_AGENT = "vyhodny-nakup/0.1 (+https://github.com/prozkosny/vyhodny-nakup)"
 MIN_INTERVAL_S = 1.0
 BLOCK_STATUSES = {403, 429, 503}
 # "challenge-platform/h/" is the real Cloudflare challenge; the bare
