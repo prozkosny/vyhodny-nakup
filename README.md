@@ -1,8 +1,11 @@
 # vyhodny-nakup
 
-Plugin pro Claude Code: napíšete, na co máte chuť, dostanete 1–3 recepty a pro vybraný recept
-nejlevnější aktuální akční ceny ingrediencí z českých agregátorů letáků
-(akcniceny.cz, kupi.cz, letakomat.cz).
+Napíšete, na co máte chuť, dostanete 1–3 recepty a pro vybraný recept nejlevnější aktuální
+akční ceny ingrediencí z českých agregátorů letáků (akcniceny.cz, kupi.cz, letakomat.cz).
+
+Dva způsoby použití nad stejným jádrem a stejnou cache:
+1. **Běžný chat v aplikaci Claude Desktop** — přes lokální MCP server (viz níže).
+2. **Claude Code** — skill `/vyhodny-nakup`, který volá CLI.
 
 Neoficiální nástroj pro osobní použití. Není spojen s žádným z uvedených webů.
 
@@ -22,7 +25,48 @@ Claude: Nákup podle obchodů (zdroj: akcniceny.cz, ceny platné k 17.12.)
 
 (Ilustrativní výstup, ne skutečné ceny.)
 
-## Instalace
+## Použití v běžném chatu (Claude Desktop)
+
+Funguje jen v desktopové aplikaci Claude na tomto počítači (ne na claude.ai na webu ani v mobilu).
+Nic se neinstaluje — stačí Python se závislostmi, který už na počítači je.
+
+Jednorázové nastavení: Claude Desktop → Settings → Developer → Edit Config
+(`claude_desktop_config.json`), doplnit:
+
+```json
+"mcpServers": {
+  "vyhodny-nakup": {
+    "command": "python",
+    "args": ["-m", "vyhodny_nakup.server"],
+    "env": { "PYTHONPATH": "C:\\dev\\vyhodny-nakup\\src" }
+  }
+}
+```
+
+Pak Claude Desktop restartovat. V záložce Chat stačí napsat jídlo:
+
+```
+Vy:     svíčková na smetaně
+Claude: Mám recept „Svíčková na smetaně (klasická)“. Co máte doma?
+Vy:     mrkev, cibuli, vejce
+Claude: Nákup podle obchodů (zdroj: akcniceny.cz) … Celkem v akci: 329,60 Kč
+```
+
+Lokální MCP server (`python -m vyhodny_nakup.server`, po `pip install -e .` také
+`vyhodny-nakup-mcp`) komunikuje přes stdio — Claude Desktop ho sám spouští jako podproces,
+nic neposlouchá na síti. Postup (dřív ve skillu) nese server v `instructions`, protože běžný chat
+skill nemá. Nástroje:
+
+| Nástroj | Účel |
+|---|---|
+| `recipe_lookup(craving)` | recepty z cache; miss → `{"hit": false, "key": ...}` |
+| `recipe_save(craving, recipe_list)` | uloží 1–3 recepty od Clauda; nevalidní → `{"error": ...}` |
+| `find_deals(craving, recipe_no=1, home=None, ingredients=None, links=False)` | nejlevnější akce; ingredience načte z uloženého receptu |
+
+Ruční test bez Claude Desktop: `python scripts/mcp_call.py --list`,
+`python scripts/mcp_call.py recipe_lookup '{"craving": "svíčková"}'`.
+
+## Použití v Claude Code (skill + CLI)
 
 Požadavky: Python ≥ 3.11, Claude Code.
 
@@ -46,8 +90,10 @@ jediný LLM je Claude ve vašem chatu.
   (`~/.vyhodny-nakup/cache.sqlite`, adresář lze změnit proměnnou `VYHODNY_NAKUP_HOME`).
 - Stahování, parsování, odečet „mám doma“ a výběr nejlevnější nabídky dělá deterministický Python
   a vrací Claudovi kompaktní JSON, ne HTML.
-- Žádný MCP server → žádná schémata nástrojů v kontextu každé konverzace.
-- Ingredience se načítají z uloženého receptu (`--recept --cislo`), Claude je neposílá znovu.
+- MCP server jen lokálně pro chat v Claude Desktop (3 malé nástroje, kompaktní JSON jako text);
+  Claude Code používá CLI přes Bash → žádná schémata nástrojů v kontextu jeho konverzací.
+- Ingredience se načítají z uloženého receptu (`--recept --cislo`, resp. `find_deals(craving,
+  recipe_no)`), Claude je neposílá znovu.
 - Cíl: opakovaný dotaz < 2k tokenů, nové jídlo < 4k tokenů.
 
 Příkazy CLI (lze spouštět i ručně):
@@ -98,7 +144,7 @@ dodržujeme 1 požadavek/s na web, neutrální User-Agent, žádné obcházení 
 C4Context
   title vyhodny-nakup – System Context
   Person(user, "Uživatel", "Chce uvařit jídlo a nakoupit levně")
-  System(app, "vyhodny-nakup", "Claude Code plugin: recepty + nejlevnější akce")
+  System(app, "vyhodny-nakup", "Recepty + nejlevnější akce (Desktop chat přes MCP, Claude Code přes CLI)")
   System_Ext(claude, "Anthropic Claude model", "LLM v chatu, generuje recepty")
   System_Ext(akc, "akcniceny.cz", "Agregátor letáků (primární)")
   System_Ext(kupi, "kupi.cz", "Agregátor letáků (fallback 1)")
@@ -117,15 +163,23 @@ C4Container
   System_Ext(claude, "Anthropic Claude model")
   System_Ext(sites, "akcniceny.cz / kupi.cz / letakomat.cz", "Agregátory letáků")
   System_Boundary(app, "vyhodny-nakup") {
+    Container(desk, "Claude Desktop – chat", "Claude Desktop", "Běžný chat; postup z instructions MCP serveru")
     Container(chat, "Claude Code chat + skill", "Claude Code, SKILL.md", "Rozhraní, generuje recepty při cache miss")
-    Container(cli, "CLI vyhodny-nakup", "Python", "Cache, scraping, párování, optimalizace; tiskne kompaktní JSON")
+    Container(mcp, "MCP server", "Python, stdio, lokální", "recipe_lookup / recipe_save / find_deals")
+    Container(cli, "CLI vyhodny-nakup", "Python", "recept / ulozit-recept / akce")
+    Container(core, "Jádro", "Python", "Cache, scraping, párování, optimalizace; kompaktní JSON")
     ContainerDb(db, "SQLite cache", "SQLite", "Recepty (trvale), nabídky, blokace zdrojů")
   }
+  Rel(user, desk, "Píše")
   Rel(user, chat, "Píše")
+  Rel(desk, claude, "Inference")
   Rel(chat, claude, "Inference")
-  Rel(chat, cli, "recept / ulozit-recept / akce", "Bash")
-  Rel(cli, db, "Čte/zapisuje")
-  Rel(cli, sites, "Vyhledávání, 1 req/s", "HTTPS")
+  Rel(desk, mcp, "Volá nástroje", "MCP stdio")
+  Rel(chat, cli, "Spouští příkazy", "Bash")
+  Rel(mcp, core, "Volá")
+  Rel(cli, core, "Volá")
+  Rel(core, db, "Čte/zapisuje")
+  Rel(core, sites, "Vyhledávání, 1 req/s", "HTTPS")
 ```
 
 Podrobnosti: [docs/architecture.md](docs/architecture.md), [C4 diagramy](docs/c4/README.md),

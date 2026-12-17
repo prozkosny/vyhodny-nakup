@@ -1,6 +1,7 @@
 # 0001 – CLI přes Bash místo MCP serveru
 
-Stav: přijato (2026-12-17)
+Stav: přijato (2026-12-17); částečně nahrazeno [0006](0006-local-mcp-for-desktop-chat.md)
+— pro běžný chat v Claude Desktop se používá lokální MCP server. Pro Claude Code platí dál.
 
 ## Kontext
 Aplikace běží v chatu Claude Code. Možnosti:

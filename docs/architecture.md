@@ -1,9 +1,20 @@
 # Architektura
 
-Plugin = skill `/vyhodny-nakup`. Skill instruuje Claude, aby přes Bash volal Python CLI
-`vyhodny-nakup`, které tiskne kompaktní JSON. CLI nevolá LLM; jediný LLM je Claude v chatu.
+Dva vstupy nad jedním jádrem a jednou SQLite cache:
+
+| Kde | Vstupní vrstva | Jak se volá |
+|---|---|---|
+| Claude Desktop – běžný chat (jen tento počítač) | MCP server `server.py` (Python, stdio, lokální) | nástroje `recipe_lookup`, `recipe_save`, `find_deals`; postup v `instructions` serveru |
+| Claude Code | CLI `cli.py` (`vyhodny-nakup`) | skill `/vyhodny-nakup` přes Bash |
+
+Obě vrstvy jsou tenké (argumenty → jádro → kompaktní JSON) a nevolají LLM; jediný LLM je Claude
+v chatu. Registrace MCP serveru v Claude Desktop: viz README, rozhodnutí: ADR 0001 a 0006.
 
 ## Tok
+
+Níže pro Claude Code (CLI). V Desktop chatu je tok stejný, jen místo příkazů CLI volá Claude
+nástroje MCP: `recept` → `recipe_lookup`, `ulozit-recept` → `recipe_save`,
+`akce --recept --cislo --doma` → `find_deals(craving, recipe_no, home)`.
 
 ```mermaid
 sequenceDiagram
@@ -54,6 +65,20 @@ sequenceDiagram
 
 `--recept --cislo` šetří tokeny: Claude neposílá ingredience znovu. URL nabídek jen s `--odkazy`.
 
+## MCP server (Claude Desktop chat)
+
+Spuštění: `python -m vyhodny_nakup.server` (entry point `vyhodny-nakup-mcp`), stdio — Claude
+Desktop ho spouští jako podproces, nic neposlouchá na síti.
+
+| Nástroj | Výstup |
+|---|---|
+| `recipe_lookup(craving)` | recepty z cache, nebo `{"hit": false, "key": ...}` |
+| `recipe_save(craving, recipe_list)` | potvrzení, nebo `{"error": ...}` |
+| `find_deals(craving, recipe_no=1, home=None, ingredients=None, links=False)` | nejlevnější akce pro uložený recept (nebo explicitní `ingredients`) |
+
+Výstup je kompaktní JSON jako text (`structured_output=False`). Ruční test:
+`python scripts/mcp_call.py --list`, `python scripts/mcp_call.py <tool> '<json args>'`.
+
 ## Cache (SQLite)
 
 Soubor `~/.vyhodny-nakup/cache.sqlite` (adresář lze změnit `VYHODNY_NAKUP_HOME`).
@@ -97,14 +122,15 @@ Přepnutí je „sticky“: v rámci běhu se k předchozímu zdroji nevrací.
 
 | Krok | Opakovaný dotaz | Nové jídlo |
 |---|---|---|
-| Skill (načte se jen při použití) | ~500 | ~500 |
+| Skill (Claude Code; načte se jen při použití) | ~500 | ~500 |
 | `recept` (příkaz + výstup) | ~250 (hit) | ~80 (miss) |
 | Generování receptů Claudem | 0 | ~1 200 |
 | `ulozit-recept` (příkaz s JSON) | 0 | ~600 |
 | `akce` (příkaz + výstup) | ~400–800 | ~400–800 |
 | **Celkem (cíl)** | **< 2 000** | **< 4 000** |
 
-Odhady; ověřit měřením přes `/cost`.
+Odhady pro Claude Code; ověřit měřením přes `/cost`. V Desktop chatu místo skillu
+`instructions` + schémata 3 nástrojů, ty jsou v kontextu každé konverzace.
 
 ## Datový model
 
@@ -120,12 +146,13 @@ Definice v `src/vyhodny_nakup/models.py`.
 
 | Modul | Odpovědnost |
 |---|---|
-| `cli.py` | argumenty příkazů, serializace do kompaktního JSON |
+| `cli.py` | vstup pro Claude Code: argumenty příkazů, serializace do kompaktního JSON |
+| `server.py` | vstup pro Claude Desktop chat: lokální MCP server (stdio), nástroje + `instructions` |
 | `recipes.py` | normalizace klíče, fuzzy lookup, validace a uložení receptů |
 | `pantry.py` | fuzzy odečet „mám doma“ |
 | `ingredients.py` | synonyma (`data/synonyms.yaml`), jednotky, přepočet balení |
 | `optimizer.py` | výběr nejlevnější platné nabídky per položka |
-| `deals.py` | orchestrace příkazu `akce` |
+| `deals.py` | orchestrace hledání akcí (`akce` / `find_deals`) |
 | `cache.py` | SQLite úložiště |
 | `sources/http.py` | HTTP klient, 1 req/s na host, detekce blokace |
 | `sources/{akcniceny,kupi,letakomat}.py` | parsery výsledků vyhledávání |
